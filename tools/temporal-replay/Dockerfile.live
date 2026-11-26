@@ -7,3 +7,7 @@ RUN chmod 755 /app/sensing-server
 COPY SensingTab.js temporal-motion-view.js /app/ui/components/
 COPY sensing.service.js /app/ui/services/sensing.service.js
 COPY sw.js /app/ui/sw.js
+COPY app.js /app/ui/app.js
+COPY gaussian-splats.js SingleEsp32Profile.js /app/ui/components/
+COPY installation-profile.json /app/ui/installation-profile.json
+COPY three-r128.min.js three-LICENSE.txt /app/ui/vendor/

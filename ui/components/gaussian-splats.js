@@ -9,6 +9,8 @@
  *   - Opacity: classification confidence
  */
 
+import { temporalMotionView } from './temporal-motion-view.js';
+
 // Use global THREE from CDN (loaded in SensingTab)
 const getThree = () => window.THREE;
 
@@ -84,6 +86,7 @@ export class GaussianSplatRenderer {
     if (!THREE) throw new Error('Three.js not loaded');
 
     this.container = container;
+    this.realMotionOnly = opts.realMotionOnly === true;
     this.width  = opts.width  || container.clientWidth || 800;
     this.height = opts.height || 500;
 
@@ -117,7 +120,7 @@ export class GaussianSplatRenderer {
     this._THREE = THREE;
 
     // Body disruption blob
-    this._createBodyBlob(THREE);
+    if (!this.realMotionOnly) this._createBodyBlob(THREE);
 
     // Simple orbit-like mouse rotation
     this._setupMouseControls();
@@ -303,6 +306,7 @@ export class GaussianSplatRenderer {
    * @param {object} data - sensing_update JSON from ws_server
    */
   update(data) {
+    if (this.realMotionOnly) { this._updateRealSignal(data); return; }
     this._lastData = data;
     if (!data) return;
 
@@ -418,11 +422,41 @@ export class GaussianSplatRenderer {
 
   // ---- Render loop -------------------------------------------------------
 
+  clear() {
+    if (!this.fieldPoints) return;
+    const attributes = this.fieldPoints.geometry.attributes;
+    attributes.splatColor.array.fill(0.42);
+    attributes.splatOpacity.array.fill(0.12);
+    attributes.splatSize.array.fill(1.5);
+    for (const name of ['splatColor', 'splatOpacity', 'splatSize']) attributes[name].needsUpdate = true;
+  }
+
+  _updateRealSignal(data) {
+    const motion = temporalMotionView(data);
+    if (!motion.valid) { this.clear(); return; }
+    const amps = data.nodes?.find(node => node.node_id === 1)?.amplitude;
+    if (!Array.isArray(amps) || amps.length < 2) return;
+    if (amps.some(value => !Number.isFinite(value) || value < 0)) { this.clear(); return; }
+    const max = Math.max(1, ...amps.slice(0, 56));
+    const attributes = this.fieldPoints.geometry.attributes;
+    const rgb = motion.state === 'moving' ? [1, 0.08, 0.04] : [0.05, 0.8, 0.25];
+    // The floor is a schematic amplitude display, not recovered room geometry.
+    // Color encodes the measured global motion decision, never a body location.
+    const bins = Math.min(56, amps.length);
+    for (let i = 0; i < attributes.splatSize.array.length; i++) {
+      const intensity = amps[i % bins] / max;
+      for (let k = 0; k < 3; k++) attributes.splatColor.array[i * 3 + k] = rgb[k];
+      attributes.splatOpacity.array[i] = 0.1 + 0.6 * intensity;
+      attributes.splatSize.array[i] = 1 + 4 * intensity;
+    }
+    for (const name of ['splatColor', 'splatOpacity', 'splatSize']) attributes[name].needsUpdate = true;
+  }
+
   _animate() {
     this._animFrame = requestAnimationFrame(() => this._animate());
 
     // Gentle router glow pulse
-    if (this.routerMarker) {
+    if (this.routerMarker && !this.realMotionOnly) {
       const pulse = 0.6 + 0.3 * Math.sin(Date.now() * 0.003);
       this.routerMarker.material.opacity = pulse;
     }

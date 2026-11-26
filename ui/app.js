@@ -39,6 +39,9 @@ class WiFiDensePoseApp {
   // Initialize application
   async init() {
     try {
+      const { mountSingleEsp32Profile } = await import('./components/SingleEsp32Profile.js');
+      this.localProfile = await mountSingleEsp32Profile();
+      if (this.localProfile) { this.isInitialized = true; return; }
       console.log('Initializing WiFi DensePose UI...');
       
       // Set up error handling
@@ -441,6 +444,7 @@ class WiFiDensePoseApp {
 
   // Clean up resources
   cleanup() {
+    if (this.localProfile) { this.localProfile.dispose(); return; }
     console.log('Cleaning up application resources...');
     
     // Dispose all components

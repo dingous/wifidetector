@@ -47,6 +47,21 @@ in a private volume and retain the stopped original container for rollback.
 Keep the original API token enforcement, loopback HTTP/WebSocket publication and
 restricted UDP ingress. Set `CSI_SOURCE=esp32`; no demo source is needed.
 
+The opt-in `installation-profile.json` template activates the single-ESP32 UI
+profile only when copied to `/app/ui/installation-profile.json`. Stage `app.js`,
+`gaussian-splats.js` and `SingleEsp32Profile.js` with the other overlay files.
+All ten navigation views then describe this installation's measured capabilities;
+pose and occupancy are explicitly unvalidated, and demo generators are not
+initialized. The Sensing 3D map lays real amplitudes on a schematic grid. It is
+not recovered room geometry. Points and the prominent motion status are
+red/green/gray according to the real temporal decision. The renderer's
+`realMotionOnly` mode never creates a randomized body or breathing animation.
+Stage Three.js r128 as `three-r128.min.js`, with `three-LICENSE.txt`, from the
+official `mrdoob/three.js` r128 release so the browser needs no external CDN.
+Verify the checksum in `three-r128-provenance.json` and copy `dockerignore.live`
+as `.dockerignore` into the staging directory before building. Its allowlist
+excludes any private runtime checks, captures, reports and screenshots.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw

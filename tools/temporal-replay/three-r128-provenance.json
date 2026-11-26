@@ -1,0 +1,7 @@
+{
+  "version": "r128",
+  "source": "https://raw.githubusercontent.com/mrdoob/three.js/r128/build/three.min.js",
+  "sha256": "9274bbcec8d96168626c732b5d31c775aa8cfb7eaa0599bec0c175908a2c1ce2",
+  "license": "MIT",
+  "license_source": "https://raw.githubusercontent.com/mrdoob/three.js/r128/LICENSE"
+}

@@ -1,0 +1,14 @@
+*
+!Dockerfile
+!.dockerignore
+!sensing-server
+!SensingTab.js
+!temporal-motion-view.js
+!sensing.service.js
+!sw.js
+!app.js
+!gaussian-splats.js
+!SingleEsp32Profile.js
+!installation-profile.json
+!three-r128.min.js
+!three-LICENSE.txt
