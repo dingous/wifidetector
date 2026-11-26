@@ -1,5 +1,16 @@
 menu "CSI Node Configuration"
 
+    config CSI_ASSOCIATED_AP_ONLY
+        bool "Capture CSI only from the associated access point"
+        default n
+        help
+            For single-link room experiments, reject foreign transmitters before
+            rate limiting. An explicit NVS MAC filter takes precedence. The AP
+            BSSID is pinned at collection startup; after roaming to another AP,
+            restart the node rather than mixing two radio links in one history.
+            Without an associated AP, capture fails closed. Does not validate
+            presence, activity or pose accuracy.
+
     config C5_STATUS_LED_GPIO
         int "ESP32-C5 addressable status LED GPIO (-1 disables)"
         depends on IDF_TARGET_ESP32C5

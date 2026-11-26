@@ -1,5 +1,22 @@
 # ESP32 CSI Node Firmware
 
+## Optional single-link room experiment
+
+For a fixed, consented room experiment, add `sdkconfig.defaults.single-link`
+after the normal defaults and `sdkconfig.defaults.devkitc`. It enables
+`CONFIG_CSI_ASSOCIATED_AP_ONLY`: without an explicit NVS MAC filter, collection
+pins the associated AP's BSSID at startup and rejects other transmitters before
+the rate gate. No AP means no accepted CSI. After roaming to a different AP,
+restart the node and repeat calibration; the pinned filter deliberately does
+not silently mix links. Explicit NVS filters keep their existing priority.
+
+This is a capture-isolation option, not a presence or pose accuracy claim.
+Keep the receiver and AP fixed with the test area between them. Recollect
+labeled empty/still/walking sessions after moving either device or changing
+the capture policy; validate on separate sessions. Do not reuse old adaptive
+models as evidence for a changed setup. Host filter checks:
+`cc -std=c11 -Wall -Wextra -Werror test/test_csi_source_filter.c -o /tmp/source-filter-test && /tmp/source-filter-test`.
+
 **Turn a $7 microcontroller into a privacy-first human sensing node.**
 
 This firmware captures WiFi Channel State Information (CSI) from an ESP32-S3 (production) or ESP32-C6 (research target — Wi-Fi 6 / 802.15.4 / TWT / LP-core hibernation, see [ADR-110](../../docs/adr/ADR-110-esp32-c6-firmware-extension.md)) and transforms it into real-time presence detection, vital sign monitoring, and programmable sensing -- all without cameras or wearables. Part of the [WiFi-DensePose](../../README.md) project.

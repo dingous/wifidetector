@@ -1,0 +1,2 @@
+# Opt-in, fixed-placement single-link capture. Combine with devkitc for N8R2.
+CONFIG_CSI_ASSOCIATED_AP_ONLY=y

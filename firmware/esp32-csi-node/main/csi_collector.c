@@ -12,6 +12,7 @@
  */
 
 #include "csi_collector.h"
+#include "csi_source_filter.h"
 #include "nvs_config.h"
 #include "stream_sender.h"
 #include "edge_processing.h"
@@ -313,10 +314,13 @@ static void wifi_csi_callback(void *ctx, wifi_csi_info_t *info)
      *
      * Uses defensively-copied s_filter_mac instead of g_nvs_config (which can
      * be corrupted by wifi_init_sta — same root cause as the node_id clobber). */
-    if (s_filter_mac_set) {
-        if (memcmp(info->mac, s_filter_mac, 6) != 0) {
-            return;  /* Source MAC doesn't match filter — skip frame. */
-        }
+    bool require_source = s_filter_mac_set;
+#ifdef CONFIG_CSI_ASSOCIATED_AP_ONLY
+    require_source = true;
+#endif
+    if (!csi_source_allowed(require_source, s_filter_mac_set,
+                            s_filter_mac, info->mac)) {
+        return;
     }
 
     /* ADR-423 D1: decide on HE estimate validity BEFORE the rate gate, so an
@@ -645,6 +649,19 @@ void csi_collector_init(void)
         }
     }
 
+#ifdef CONFIG_CSI_ASSOCIATED_AP_ONLY
+    if (!s_filter_mac_set) {
+        wifi_ap_record_t capture_ap;
+        if (esp_wifi_sta_get_ap_info(&capture_ap) == ESP_OK) {
+            memcpy(s_filter_mac, capture_ap.bssid, sizeof(s_filter_mac));
+            s_filter_mac_set = true;
+            ESP_LOGI(TAG, "CSI source pinned to associated AP (single-link capture)");
+        } else {
+            ESP_LOGE(TAG, "AP-only capture has no associated AP; CSI blocked until restart");
+        }
+    }
+#endif
+
     /* ADR-060: Determine the CSI channel.
      * Priority: 1) NVS override (--channel), 2) connected AP channel, 3) Kconfig default. */
     uint8_t csi_channel = (uint8_t)CONFIG_CSI_WIFI_CHANNEL;
@@ -742,11 +759,11 @@ void csi_collector_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_csi_rx_cb(wifi_csi_callback, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_csi(true));
 
-    if (g_nvs_config.filter_mac_set) {
+    if (s_filter_mac_set) {
         ESP_LOGI(TAG, "MAC filter active: %02x:%02x:%02x:%02x:%02x:%02x",
-                 g_nvs_config.filter_mac[0], g_nvs_config.filter_mac[1],
-                 g_nvs_config.filter_mac[2], g_nvs_config.filter_mac[3],
-                 g_nvs_config.filter_mac[4], g_nvs_config.filter_mac[5]);
+                 s_filter_mac[0], s_filter_mac[1],
+                 s_filter_mac[2], s_filter_mac[3],
+                 s_filter_mac[4], s_filter_mac[5]);
     }
 
     ESP_LOGI(TAG, "CSI collection initialized (node_id=%u, channel=%u)",
