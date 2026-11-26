@@ -71,7 +71,8 @@ function clientSimulationAllowed() {
 }
 
 export class SensingService {
-  constructor() {
+  constructor({ allowSimulation = true } = {}) {
+    this._allowSimulation = allowSimulation;
     /** @type {WebSocket|null} */
     this._ws = null;
     this._listeners = new Set();
@@ -339,7 +340,7 @@ export class SensingService {
     if (this._reconnectTimer) return;
 
     if (this._reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
-      if (clientSimulationAllowed()) {
+      if (this._allowSimulation && clientSimulationAllowed()) {
         console.warn('[Sensing] Max reconnect attempts (%d) reached, switching to simulation', MAX_RECONNECT_ATTEMPTS);
         this._fallbackToSimulation();
         return;
@@ -368,7 +369,7 @@ export class SensingService {
     // Only start simulation after several failed attempts so a brief hiccup
     // does not immediately switch the UI to "SIMULATED DATA".
     if (this._reconnectAttempt >= SIM_FALLBACK_AFTER_ATTEMPTS && this._state !== 'simulated') {
-      if (clientSimulationAllowed()) {
+      if (this._allowSimulation && clientSimulationAllowed()) {
         this._fallbackToSimulation();
       } else {
         // Say "the server is gone" instead of inventing a room.
@@ -380,7 +381,7 @@ export class SensingService {
   // ---- Simulation fallback -----------------------------------------------
 
   _fallbackToSimulation() {
-    if (!clientSimulationAllowed()) {
+    if (!this._allowSimulation || !clientSimulationAllowed()) {
       this._setDataSource('unreachable');
       this._scheduleReconnect();
       return;

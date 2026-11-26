@@ -73,6 +73,18 @@ beforeEach(() => {
 
 afterEach(() => svc.stop());
 
+test('real-only consumer cannot enable fallback through stored demo preference', () => {
+  stored['ruview-client-simulation'] = 'true';
+  svc = new SensingService({ allowSimulation: false });
+  let messages = 0;
+  svc.onData(() => messages++);
+  svc._fallbackToSimulation();
+  assert.equal(svc._simTimer, null);
+  assert.notEqual(svc.state, 'simulated');
+  assert.equal(svc.dataSource, 'unreachable');
+  assert.equal(messages, 0);
+});
+
 test('no token + server requires one: stops retrying and says why', async () => {
   const states = [];
   svc.onStateChange((s) => states.push(s));

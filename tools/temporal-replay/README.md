@@ -40,7 +40,7 @@ experimental room-specific motion indicator, not a validated occupancy detector.
 
 `Dockerfile.live` is a local overlay for an existing sensing image. Stage the
 release binary as `sensing-server`, `ui/components/SensingTab.js`,
-`ui/components/temporal-motion-view.js`, and `ui/sw.js` in a separate build
+`ui/components/temporal-motion-view.js`, `ui/services/sensing.service.js`, and `ui/sw.js` in a separate build
 directory. Pass the original image digest as `BASE_IMAGE`. Never include captures,
 server data, credentials or environment files in that context. Preserve `/app/data`
 in a private volume and retain the stopped original container for rollback.
