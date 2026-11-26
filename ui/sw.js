@@ -1,11 +1,11 @@
 // RuView Service Worker - Offline caching for the dashboard shell
-// Strategy: Network-first for API calls, Cache-first for static assets
+// Strategy: network-only live APIs, network-first public UI shell.
 
 // Bumped from v1: an older SW cached `/oauth/status` cache-first, so browsers
 // that ran it hold a permanently signed-out answer. `activate` deletes every
 // cache whose name is not CACHE_NAME, so bumping is what evicts it from clients
 // already in the field. Bump again if a future change poisons the cache.
-const CACHE_NAME = 'ruview-v10-model-compatibility';
+const CACHE_NAME = 'ruview-v11-live-update';
 
 // Requests whose response depends on the caller's credentials. These must never
 // be served from the Cache API.
@@ -114,32 +114,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets and the app shell: cache-first with network fallback.
+  // Prefer deployed UI code; the offline shell must not freeze an old release.
   if (request.mode === 'navigate' || STATIC_ASSET.test(url.pathname)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(shellNetworkFirst(request));
   }
 
   // Anything else is left alone and goes to the network as normal.
 });
 
-async function cacheFirst(request) {
-  // `ignoreSearch` so the shell is a single entry. Sign-in redirects back to
-  // `/ui/?signed_in=<ms>`, which would otherwise mint a fresh cache entry per
-  // sign-in and never hit any of them again.
-  const cached = await caches.match(request, { ignoreSearch: true });
-  if (cached) return cached;
-
+async function shellNetworkFirst(request) {
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, { cache: 'no-cache' });
     if (response.ok) {
       const cache = await caches.open(CACHE_NAME);
       // Store under the search-less URL to match how it is looked up above.
       const key = new URL(request.url);
       key.search = '';
-      cache.put(key.toString(), response.clone());
+      await cache.put(key.toString(), response.clone());
     }
     return response;
   } catch {
+    const cached = await caches.match(request, { ignoreSearch: true });
+    if (cached) return cached;
     // Return offline fallback for HTML navigation
     if (request.headers.get('Accept')?.includes('text/html')) {
       const fallback = await caches.match('/index.html');

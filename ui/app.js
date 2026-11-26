@@ -313,12 +313,33 @@ class WiFiDensePoseApp {
   // Register service worker for offline capability
   registerServiceWorker() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').then(reg => {
+      if (navigator.serviceWorker.controller) {
+        let refreshed = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!refreshed) { refreshed = true; window.location.reload(); }
+        });
+      }
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
         console.info('Service worker registered:', reg.scope);
+        void reg.update().catch(() => {});
       }).catch(err => {
         console.warn('Service worker registration failed:', err);
       });
     }
+    void this.displayBuildInfo();
+  }
+
+  async displayBuildInfo() {
+    try {
+      const response = await fetch('./build-info.json', { cache: 'no-store' });
+      if (!response.ok) return;
+      const info = await response.json();
+      if (!/^[a-f0-9]{7,40}$/.test(info.revision) || typeof info.version !== 'string' || info.version.length > 60) return;
+      const badge = document.createElement('p');
+      badge.id = 'deploymentVersion';
+      badge.textContent = `Versão ${info.version} · ${info.revision.slice(0,8)}`;
+      document.querySelector('.header')?.appendChild(badge);
+    } catch { /* Version metadata is optional; sensor data stays independent. */ }
   }
 
   // Handle tab changes

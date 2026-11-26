@@ -131,15 +131,34 @@ test('an unrecognised path is left to the network rather than cached', () => {
   assert.equal(route('/some/future/endpoint'), false);
 });
 
-test('static assets are still served cache-first', () => {
+test('static assets retain offline-shell handling', () => {
   // The offline shell is the point of the worker; the fix must not disable it.
   for (const p of ['/app.js', '/style.css', '/components/TabManager.js', '/icons/logo.svg']) {
-    assert.equal(route(p), true, `${p} should be cache-first`);
+    assert.equal(route(p), true, `${p} should have shell handling`);
   }
 });
 
-test('a navigation request is still served cache-first', () => {
+test('a navigation request retains offline-shell handling', () => {
   assert.equal(route('/ui/', { mode: 'navigate' }), true);
+});
+
+test('new deployed JavaScript takes priority over a previously cached release', async () => {
+  const worker = loadServiceWorker();
+  worker.sandbox.caches.match = async () => ({ release: 'old' });
+  worker.sandbox.fetch = async () => ({ ok: true, release: 'current', clone: () => ({ release: 'current' }) });
+  const { responded } = dispatch('/ui/app.js', { sw: worker });
+  assert.equal((await responded).release, 'current');
+  assert.deepEqual(worker.cachePuts, [`${ORIGIN}/ui/app.js`]);
+});
+
+test('public shell can fall back offline without replaying live API data', async () => {
+  const worker = loadServiceWorker();
+  worker.sandbox.caches.match = async () => ({ release: 'offline-shell' });
+  worker.sandbox.fetch = async () => { throw new Error('offline'); };
+  const shell = dispatch('/ui/app.js', { sw: worker });
+  assert.equal((await shell.responded).release, 'offline-shell');
+  const api = dispatch('/api/v1/sensing/latest', { sw: worker });
+  assert.equal((await api.responded).status, 503);
 });
 
 test('API paths are still routed through the worker', () => {

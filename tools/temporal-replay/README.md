@@ -81,6 +81,13 @@ the private data volume's `model-downloads` directory, never the image context
 or active model-discovery directory. See
 `docs/validation/2026-11-26-single-esp32-model-compatibility.md` for the audit.
 
+For deployment, stage `refresh.html`, `refresh.js`, and a `build-info.json` with
+the public release `version` and the tested Git `revision` (7–40 lowercase hex
+characters). The header shows that revision. `/ui/refresh.html` replaces only
+RuView UI caches and its service-worker registration; it preserves browser API
+credentials and sensor settings. Public shell assets prefer the current network
+version with an offline cache fallback. Authenticated APIs remain network-only.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw
