@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 mod adaptive_classifier;
+mod temporal_motion;
 pub mod cli;
 pub mod csi;
 mod engine_bridge;
@@ -4458,41 +4459,13 @@ fn extract_features_from_frame(
         .filter(|w| (w[0] < threshold) != (w[1] < threshold))
         .count();
 
-    // ── Motion score: sliding-window temporal difference ──
-    // Compare current frame against the most recent historical frame.
-    // The difference is normalised by the mean amplitude to be scale-invariant.
-    // Callers append the current frame first, making the true predecessor the
-    // second item from the back.
-    let temporal_motion_score = if let Some(prev_frame) = frame_history.iter().rev().nth(1) {
-        let n_cmp = n_sub.min(prev_frame.len());
-        if n_cmp > 0 {
-            let diff_energy: f64 = (0..n_cmp)
-                .map(|k| (frame.amplitudes[k] - prev_frame[k]).powi(2))
-                .sum::<f64>()
-                / n_cmp as f64;
-            // Normalise by mean squared amplitude to get a dimensionless ratio.
-            let ref_energy = mean_amp * mean_amp + 1e-9;
-            (diff_energy / ref_energy).sqrt().clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    } else {
-        // No history yet — fall back to intra-frame variance-based estimate.
-        (intra_variance / (mean_amp * mean_amp + 1e-9))
-            .sqrt()
-            .clamp(0.0, 1.0)
-    };
-
-    // Blend temporal motion with variance-based motion for robustness.
-    // Also factor in motion_band_power and change_points for ESP32 real-world sensitivity.
-    let variance_motion = (temporal_variance / 10.0).clamp(0.0, 1.0);
-    let mbp_motion = (motion_band_power / 25.0).clamp(0.0, 1.0);
-    let cp_motion = (change_points as f64 / 15.0).clamp(0.0, 1.0);
-    let motion_score = (temporal_motion_score * 0.4
-        + variance_motion * 0.2
-        + mbp_motion * 0.25
-        + cp_motion * 0.15)
-        .clamp(0.0, 1.0);
+    // Temporal motion is independent of the static spatial profile and frame-wide
+    // receiver gain. The spatial feature fields above remain unchanged for
+    // existing adaptive-model compatibility; they do not drive this heuristic.
+    // Insufficient history is warm-up, not evidence of motion.
+    let motion_score = temporal_motion::measure(frame_history)
+        .map(|m| m.score)
+        .unwrap_or(0.0);
 
     // ── Signal quality metric ──
     // Based on estimated SNR (RSSI relative to noise floor) and subcarrier consistency.
