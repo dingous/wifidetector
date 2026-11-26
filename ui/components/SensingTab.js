@@ -18,7 +18,7 @@ export class SensingTab {
       <div id="sensingSourceBanner" class="sensing-source-banner sensing-source-reconnecting">
         Conectando à ESP32…
       </div>
-      <div class="sensing-card">
+      <div class="sensing-card" id="temporalMotionCard">
         <div class="sensing-card-title">Movimento detectado pelo sinal Wi-Fi</div>
         <div class="sensing-big-value" id="temporalMotionLabel" role="status" aria-live="polite">
           Aguardando sinal válido
@@ -29,6 +29,7 @@ export class SensingTab {
           Sem movimento não confirma ausência de pessoas.</p>
       </div>
     `;
+    this._paintMotion('unavailable');
     this._unsubData = this._service.onData(data => this._onSensingData(data));
     this._unsubState = this._service.onStateChange(state => this._onStateChange(state));
     this._service.start();
@@ -39,6 +40,7 @@ export class SensingTab {
 
   _showUnavailable() {
     this._lastMotionAt = 0;
+    this._paintMotion('unavailable');
     this._setText('temporalMotionLabel', 'Aguardando sinal válido');
     this._setText('temporalMotionDetail', 'Sem medição recente da ESP32.');
     this._setText('temporalSignalDetail', 'Sinal da ESP32 indisponível.');
@@ -46,6 +48,7 @@ export class SensingTab {
 
   _onSensingData(data) {
     const motion = temporalMotionView(data);
+    this._paintMotion(motion.state);
     this._setText('temporalMotionLabel', motion.label);
     this._setText('temporalMotionDetail', motion.detail);
     if (!motion.valid) {
@@ -76,6 +79,22 @@ export class SensingTab {
   _setText(id, text) {
     const element = this.container.querySelector('#' + id);
     if (element) element.textContent = text;
+  }
+
+  _paintMotion(state) {
+    const palette = {
+      moving: { color: '#dc2626', background: 'rgba(220,38,38,0.08)' },
+      quiet: { color: '#15803d', background: 'rgba(21,128,61,0.08)' },
+      unavailable: { color: '#6b7280', background: 'rgba(107,114,128,0.08)' },
+    };
+    const selected = palette[state] || palette.unavailable;
+    const label = this.container.querySelector('#temporalMotionLabel');
+    const card = this.container.querySelector('#temporalMotionCard');
+    if (label) label.style.color = selected.color;
+    if (card) {
+      card.style.borderLeft = `4px solid ${selected.color}`;
+      card.style.backgroundColor = selected.background;
+    }
   }
 
   dispose() {
