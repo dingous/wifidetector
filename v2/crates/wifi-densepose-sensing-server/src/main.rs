@@ -1528,6 +1528,10 @@ impl NodeState {
         sync_valid: bool,
         now: std::time::Instant,
     ) -> bool {
+        if self.latest_accepted_csi_at.is_some_and(|previous|
+            now.saturating_duration_since(previous) > std::time::Duration::from_millis(500)) {
+            self.frame_history.clear();
+        }
         self.latest_accepted_csi_at = Some(now);
         self.latest_csi_sequence = Some(sequence);
         self.latest_csi_sync_valid = sync_valid;
@@ -1834,6 +1838,9 @@ struct PerNodeFeatureInfo {
     last_seen_ms: u64,
     frame_rate_hz: f64,
     stale: bool,
+    /// Motion-only evidence; None during warm-up, invalid samples or a radio gap.
+    #[serde(default)]
+    temporal_motion: Option<temporal_motion::MotionIndicator>,
     /// ADR-084 Pass 3 cluster-Pi novelty score in `[0.0, 1.0]`.
     /// `0.0` = exact-match-in-bank, `1.0` = no overlap with recent
     /// per-node frame history. `None` until the first
@@ -1891,11 +1898,45 @@ fn build_node_features(
                 last_seen_ms,
                 frame_rate_hz: ns.measured_sample_rate_hz().unwrap_or(0.0),
                 stale,
+                temporal_motion: if ns.latest_accepted_csi_at.is_some_and(|t|
+                    now.saturating_duration_since(t) <= std::time::Duration::from_millis(500)) {
+                    temporal_motion::indicator(&ns.frame_history, temporal_motion_threshold())
+                } else { None },
                 novelty_score: ns.last_novelty_score,
             }
         })
         .collect();
     Some(entries)
+}
+
+fn temporal_motion_threshold() -> f64 {
+    static THRESHOLD: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| match std::env::var("RUVIEW_TEMPORAL_MOTION_THRESHOLD") {
+        Ok(value) => temporal_motion::parse_threshold(&value)
+            .expect("invalid RUVIEW_TEMPORAL_MOTION_THRESHOLD"),
+        Err(_) => 0.12,
+    })
+}
+
+#[cfg(test)]
+mod temporal_indicator_tests {
+    use super::*;
+
+    #[test]
+    fn radio_gap_clears_the_temporal_window_and_requires_warmup() {
+        let now = std::time::Instant::now();
+        let mut node = NodeState::new();
+        node.observe_accepted_csi_frame(1, false, now);
+        node.frame_history = (0..32).map(|_| vec![1.0, 2.0]).collect();
+        let mut nodes = std::collections::HashMap::new();
+        nodes.insert(1, node);
+        assert!(build_node_features(&nodes, now).unwrap()[0].temporal_motion.is_some());
+        assert!(build_node_features(&nodes, now + std::time::Duration::from_millis(501))
+            .unwrap()[0].temporal_motion.is_none());
+        let node = nodes.get_mut(&1).unwrap();
+        node.observe_accepted_csi_frame(2, false, now + std::time::Duration::from_secs(1));
+        assert!(node.frame_history.is_empty());
+    }
 }
 
 // ── ADR-044 §5.2: Rolling P95 adaptive feature normalizer ────────────────────
@@ -13976,6 +14017,7 @@ async fn main() {
     let _telemetry = telemetry::init();
 
     let mut args = Args::parse();
+    let _ = temporal_motion_threshold(); // Validate operator configuration before serving.
     args.ui_path = coalesce_ui_path(args.ui_path);
 
     if let Err(error) = validate_startup_calibration_request(args.calibrate) {

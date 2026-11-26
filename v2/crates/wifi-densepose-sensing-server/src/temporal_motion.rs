@@ -5,6 +5,31 @@ use std::collections::VecDeque;
 pub const WINDOW_FRAMES: usize = 32;
 pub const CAPTURE_BINS: usize = 56;
 
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MotionIndicator {
+    pub score: f64,
+    pub threshold: f64,
+    pub moving: bool,
+}
+
+pub fn parse_threshold(value: &str) -> Result<f64, &'static str> {
+    let threshold = value.parse::<f64>().map_err(|_| "expected a number")?;
+    if !threshold.is_finite() || threshold <= 0.0 || threshold >= 1.0 {
+        return Err("motion threshold must be finite and between zero and one");
+    }
+    Ok(threshold)
+}
+
+/// Same full-window measurement and strict comparison used by offline replay.
+/// No adaptive baseline subtraction: it would change the fitted score's scale.
+pub fn indicator(history: &VecDeque<Vec<f64>>, threshold: f64) -> Option<MotionIndicator> {
+    if history.len() < WINDOW_FRAMES || !threshold.is_finite() || threshold <= 0.0 || threshold >= 1.0 {
+        return None;
+    }
+    let score = measure(history)?.score;
+    Some(MotionIndicator { score, threshold, moving: score > threshold })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TemporalMotion {
     pub step_rms: f64,
@@ -62,6 +87,17 @@ pub fn measure(history: &VecDeque<Vec<f64>>) -> Option<TemporalMotion> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indicator_requires_full_window_and_valid_threshold() {
+        let mut h: VecDeque<_> = (0..31).map(|_| vec![1.0, 2.0]).collect();
+        assert!(indicator(&h, 0.07).is_none());
+        h.push_back(vec![1.0, 2.0]);
+        assert!(!indicator(&h, 0.07).unwrap().moving);
+        for value in ["NaN", "inf", "-1", "0", "1", "bad"] {
+            assert!(parse_threshold(value).is_err());
+        }
+        assert_eq!(parse_threshold("0.07"), Ok(0.07));
+    }
     #[test]
     fn shaped_but_stationary_channel_has_no_motion() {
         let profile = vec![0.0, 1.0, 100.0, 3.0, 90.0, 0.0];

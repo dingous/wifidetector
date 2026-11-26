@@ -1,0 +1,8 @@
+# Build context: only the locally built binary and these three reviewed UI files.
+# Pass the installed base image's immutable digest to preserve its entrypoint.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY sensing-server /app/sensing-server
+RUN chmod 755 /app/sensing-server
+COPY SensingTab.js temporal-motion-view.js /app/ui/components/
+COPY sw.js /app/ui/sw.js

@@ -8,6 +8,7 @@
 
 import { sensingService } from '../services/sensing.service.js';
 import { GaussianSplatRenderer } from './gaussian-splats.js';
+import { temporalMotionView } from './temporal-motion-view.js';
 
 export class SensingTab {
   /** @param {HTMLElement} container - the #sensing section element */
@@ -18,6 +19,8 @@ export class SensingTab {
     this._unsubState = null;
     this._resizeObserver = null;
     this._threeLoaded = false;
+    this._lastMotionAt = 0;
+    this._motionTimer = null;
   }
 
   async init() {
@@ -25,6 +28,12 @@ export class SensingTab {
     await this._loadThree();
     this._initSplatRenderer();
     this._connectService();
+    this._motionTimer = setInterval(() => {
+      if (Date.now() - this._lastMotionAt > 1500) {
+        this._setText('temporalMotionLabel', 'Aguardando sinal válido');
+        this._setText('temporalMotionDetail', 'Sem medição recente da ESP32.');
+      }
+    }, 500);
     this._setupResize();
   }
 
@@ -38,6 +47,14 @@ export class SensingTab {
       <div id="sensingSourceBanner" class="sensing-source-banner sensing-source-reconnecting"
            role="status" aria-live="polite">
         RECONNECTING...
+      </div>
+
+      <div class="sensing-card" role="status" aria-live="polite">
+        <div class="sensing-card-title">Movimento — ESP32 real</div>
+        <div class="sensing-big-value" id="temporalMotionLabel">Aguardando sinal válido</div>
+        <p id="temporalMotionDetail">Aguardando medições da placa.</p>
+        <p>Indicador experimental ajustado às gravações deste cômodo.
+          Sem movimento não confirma ausência de pessoas; presença parada não determinada.</p>
       </div>
 
       <div class="sensing-layout">
@@ -192,6 +209,10 @@ export class SensingTab {
   }
 
   _onSensingData(data) {
+    const motion = temporalMotionView(data);
+    this._setText('temporalMotionLabel', motion.label);
+    this._setText('temporalMotionDetail', motion.detail);
+    if (motion.valid) this._lastMotionAt = Date.now();
     // Update 3D view
     if (this.splatRenderer) {
       this.splatRenderer.update(data);
@@ -205,6 +226,11 @@ export class SensingTab {
   }
 
   _onStateChange(state) {
+    if (state !== 'connected') {
+      this._lastMotionAt = 0;
+      this._setText('temporalMotionLabel', 'Aguardando sinal válido');
+      this._setText('temporalMotionDetail', 'Sem conexão com dados reais.');
+    }
     const dot    = this.container.querySelector('#sensingDot');
     const text   = this.container.querySelector('#sensingState');
     const banner = this.container.querySelector('#sensingSourceBanner');
@@ -396,6 +422,7 @@ export class SensingTab {
   // ---- Cleanup -----------------------------------------------------------
 
   dispose() {
+    if (this._motionTimer) clearInterval(this._motionTimer);
     if (this._unsubData) this._unsubData();
     if (this._unsubState) this._unsubState();
     if (this._resizeObserver) this._resizeObserver.disconnect();

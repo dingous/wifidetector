@@ -30,6 +30,23 @@ independent session or room test. Reported legacy fractions are recorded old
 decisions, not a replay of the complete old classifier. The fitted threshold
 is reported only; it is not installed as a universal runtime threshold.
 
+For a locally validated setup the operator may explicitly install that threshold
+with `RUVIEW_TEMPORAL_MOTION_THRESHOLD` (finite, strictly between 0 and 1). The
+server publishes the full-window score, threshold and motion decision under
+`node_features[].temporal_motion`. The motion card uses this evidence directly,
+without the legacy adaptive baseline or occupancy classification. Radio gaps
+over 0.5 seconds invalidate the indicator and restart its window. It remains an
+experimental room-specific motion indicator, not a validated occupancy detector.
+
+`Dockerfile.live` is a local overlay for an existing sensing image. Stage the
+release binary as `sensing-server`, `ui/components/SensingTab.js`,
+`ui/components/temporal-motion-view.js`, and `ui/sw.js` in a separate build
+directory. Pass the original image digest as `BASE_IMAGE`. Never include captures,
+server data, credentials or environment files in that context. Preserve `/app/data`
+in a private volume and retain the stopped original container for rollback.
+Keep the original API token enforcement, loopback HTTP/WebSocket publication and
+restricted UDP ingress. Set `CSI_SOURCE=esp32`; no demo source is needed.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw
