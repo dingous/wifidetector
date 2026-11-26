@@ -11,3 +11,5 @@ COPY app.js /app/ui/app.js
 COPY gaussian-splats.js SingleEsp32Profile.js /app/ui/components/
 COPY installation-profile.json /app/ui/installation-profile.json
 COPY three-r128.min.js three-LICENSE.txt /app/ui/vendor/
+COPY OriginalRealPanels.js /app/ui/components/
+COPY model-catalog.json /app/ui/model-catalog.json

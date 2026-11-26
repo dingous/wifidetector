@@ -224,5 +224,7 @@ test('the cache name is bumped so clients holding the poisoned v1 evict it', () 
   // already ran the old worker hold a signed-out /oauth/status in `ruview-v1`;
   // only a name change removes it for them.
   assert.ok(!/['"]ruview-v1['"]/.test(SW_SOURCE), 'CACHE_NAME must not still be ruview-v1');
-  assert.ok(/CACHE_NAME\s*=\s*['"]ruview-v[2-9]/.test(SW_SOURCE));
+  const version = SW_SOURCE.match(/CACHE_NAME\s*=\s*['"]ruview-v(\d+)/);
+  assert.ok(version);
+  assert.ok(Number(version[1]) >= 2);
 });

@@ -73,6 +73,14 @@ published temporal score and calibrated threshold. The real-only renderer and
 no-signal timeout remain enabled; this UI rollback does not change firmware,
 recordings, server-side processing or the installed threshold.
 
+`OriginalRealPanels.js` configures the remaining original-layout tabs for real
+radio state. It bypasses the Hardware demo generator and the unvalidated pose
+auto-demo, preserves the original Sensing viewport, and exposes downloaded model
+compatibility through `model-catalog.json`. Official checkpoints are stored in
+the private data volume's `model-downloads` directory, never the image context
+or active model-discovery directory. See
+`docs/validation/2026-11-26-single-esp32-model-compatibility.md` for the audit.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw

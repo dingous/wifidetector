@@ -5,6 +5,7 @@ import { DashboardTab } from './components/DashboardTab.js';
 import { HardwareTab } from './components/HardwareTab.js';
 import { LiveDemoTab } from './components/LiveDemoTab.js';
 import { SensingTab } from './components/SensingTab.js';
+import { OriginalRealPanels } from './components/OriginalRealPanels.js';
 import { apiService } from './services/api.service.js';
 import { wsService } from './services/websocket.service.js';
 import { healthService } from './services/health.service.js';
@@ -42,6 +43,8 @@ class WiFiDensePoseApp {
       const { mountSingleEsp32Profile } = await import('./components/SingleEsp32Profile.js');
       this.localProfile = await mountSingleEsp32Profile();
       if (this.localProfile) { this.isInitialized = true; return; }
+      this.originalCalibrated = await fetch('./installation-profile.json', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null).then(c => c?.profile === 'original-calibrated').catch(() => false);
       console.log('Initializing WiFi DensePose UI...');
       
       // Set up error handling
@@ -80,7 +83,7 @@ class WiFiDensePoseApp {
     });
 
     // Detect backend availability and initialize accordingly
-    const useMock = await backendDetector.shouldUseMockServer();
+    const useMock = this.originalCalibrated ? false : await backendDetector.shouldUseMockServer();
     
     if (useMock) {
       console.log('🧪 Initializing with mock server for testing');
@@ -118,6 +121,10 @@ class WiFiDensePoseApp {
     if (!container) {
       throw new Error('Main container not found');
     }
+    if (this.originalCalibrated) {
+      this.components.realPanels = new OriginalRealPanels(container);
+      this.components.realPanels.prepare();
+    }
 
     // Initialize tab manager
     this.components.tabManager = new TabManager(container);
@@ -135,6 +142,12 @@ class WiFiDensePoseApp {
 
   // Initialize individual tab components
   initializeTabComponents() {
+    if (this.originalCalibrated) {
+      this.components.sensing = new SensingTab(this.components.realPanels.radioPanel);
+      this.components.sensing.init().catch(error => console.error('Sensing initialization failed:', error));
+      this.components.realPanels.start();
+      return;
+    }
     // Dashboard tab
     const dashboardContainer = document.getElementById('dashboard');
     if (dashboardContainer) {
@@ -310,6 +323,7 @@ class WiFiDensePoseApp {
 
   // Handle tab changes
   handleTabChange(newTab, oldTab) {
+    if (this.originalCalibrated) { this.components.realPanels.onTab(newTab); return; }
     console.log(`Tab changed from ${oldTab} to ${newTab}`);
     
     // Stop demo if leaving demo tab

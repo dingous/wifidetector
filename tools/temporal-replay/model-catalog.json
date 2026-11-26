@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "name": "RuView CSI encoder 8→64→128",
+      "source": "https://huggingface.co/ruvnet/wifi-densepose-pretrained",
+      "revision": "98b29a35f962996d6e8207e4f46818dedb5764d5",
+      "file": "model.safetensors",
+      "sha256": "17c9acc12d054e34dcfd1ef4cbaa6f36a13bd6a8be1dc0f9a693db741fb8111a",
+      "downloaded": true,
+      "pose_compatible": false,
+      "status": "Baixado; conversão RVF passou. É um encoder, não um decoder de pose compatível. Não ativado como pose."
+    },
+    {
+      "name": "RuView CSI embed v2",
+      "source": "https://huggingface.co/ruvnet/wifi-densepose-pretrained",
+      "revision": "98b29a35f962996d6e8207e4f46818dedb5764d5",
+      "file": "csi-embed-v2.safetensors",
+      "sha256": "183c988b918abad3cd7ae50af0fe1be9196d0353055ac6865345be2f7fdaed72",
+      "downloaded": true,
+      "pose_compatible": false,
+      "status": "Baixado; tensores 8→64→128 conferidos. Métrica de embeddings não é precisão de presença humana. Não ativado."
+    },
+    {
+      "name": "MM-Fi pose 17 articulações",
+      "source": "https://huggingface.co/ruvnet/wifi-densepose-mmfi-pose",
+      "revision": "39f46e583081a577bddd72f239690281ec11644b",
+      "file": "pose_mmfi_best.pt",
+      "sha256": "52b7a9aadf1bbfd9565258754cdf358f12ed0c71897c2b92bf6dae899bfce78c",
+      "downloaded": true,
+      "pose_compatible": false,
+      "status": "Baixado; SHA confere com o LFS da revisão, mas diverge do cartão. Exige entrada [3,114,10] a 100 Hz e runtime PyTorch. Incompatível com o fluxo atual da única ESP32. Não ativado."
+    }
+  ]
+}
