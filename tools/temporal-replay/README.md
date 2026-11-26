@@ -62,6 +62,10 @@ Verify the checksum in `three-r128-provenance.json` and copy `dockerignore.live`
 as `.dockerignore` into the staging directory before building. Its allowlist
 excludes any private runtime checks, captures, reports and screenshots.
 
+Live Demo and Sensing share the same real-stream panel and WebGL canvas. Tab
+switches move that panel without inventing new data, duplicating element IDs,
+starting a second renderer or enabling a client simulation fallback.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw

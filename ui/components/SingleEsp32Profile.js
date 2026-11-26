@@ -14,8 +14,7 @@ export const PROFILE_TABS = [
     <details><summary>Acesso à API local</summary><label for="local-api-token">Token da API</label>
       <input id="local-api-token" type="password" autocomplete="off"><button id="local-save-token" type="button">Salvar e reconectar</button>
       <p id="local-token-status" role="status"></p></details>`],
-  ['demo', 'Ao vivo', `<h2>Movimento ao vivo — sem demonstração artificial</h2>${motion}
-    <p>O mapa de amplitudes reais está na aba Sensing. Nenhum esqueleto ou avatar é gerado.</p>`],
+  ['demo', 'Live Demo', ''],
   ['architecture', 'Arquitetura', `<h2>Processamento ativo</h2>
     <p>ESP32 → pacotes CSI → comparação temporal de 32 quadros → índice de movimento → limiar ajustado às gravações deste cômodo.</p>
     <p>O ganho uniforme do receptor é normalizado antes da comparação. A grade 3D é esquemática e não recupera coordenadas de pessoas.</p>`],
@@ -63,12 +62,26 @@ export async function mountSingleEsp32Profile() {
     section.innerHTML = `<div class="sensing-card">${content}</div>`;
     root.appendChild(section);
   }
+  // Share one real stream and one WebGL canvas across the two live views.
+  // Moving the panel keeps IDs unique and avoids duplicate render loops.
+  const radioPanel = document.createElement('div');
+  const moveRadioPanel = id => {
+    if (id !== 'demo' && id !== 'sensing') return;
+    document.getElementById(id).replaceChildren(radioPanel);
+    const heading = radioPanel.querySelector('h2');
+    if (heading) heading.textContent = id === 'demo' ? 'Live Demo — ESP32 real' : 'Movimento — ESP32 real';
+  };
+  const initialTab = location.hash.slice(1) || 'dashboard';
+  moveRadioPanel(initialTab === 'demo' ? 'demo' : 'sensing');
   const tabs = new TabManager(root);
   tabs.init();
-  tabs.onTabChange(id => history.replaceState(null, '', `#${id}`));
-  tabs.switchToTab(location.hash.slice(1) || 'dashboard');
+  tabs.onTabChange(id => {
+    history.replaceState(null, '', `#${id}`);
+    moveRadioPanel(id);
+  });
+  tabs.switchToTab(initialTab);
   const service = new SensingService({ allowSimulation: false });
-  const sensing = new SensingTab(document.getElementById('sensing'), { service });
+  const sensing = new SensingTab(radioPanel, { service });
   const set = (field, value) => root.querySelectorAll(`[data-local-field="${field}"]`).forEach(el => { el.textContent = value; });
   const reset = () => {
     for (const field of ['node', 'source', 'rssi', 'fps', 'age', 'score', 'threshold']) set(field, 'indisponível');
@@ -113,6 +126,7 @@ export async function mountSingleEsp32Profile() {
     service.reconnect(); void refreshModel();
   });
   await sensing.init();
+  moveRadioPanel(initialTab === 'demo' ? 'demo' : 'sensing');
   void refreshModel();
   if ('serviceWorker' in navigator) void navigator.serviceWorker.register('./sw.js').catch(() => {});
   const dispose = () => { clearInterval(timer); unsub(); unsubState(); sensing.dispose(); };
