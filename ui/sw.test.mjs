@@ -151,6 +151,17 @@ test('new deployed JavaScript takes priority over a previously cached release', 
   assert.deepEqual(worker.cachePuts, [`${ORIGIN}/ui/app.js`]);
 });
 
+test('activation removes old RuView releases without deleting unrelated caches', async () => {
+  const worker = loadServiceWorker();
+  const deleted = [];
+  worker.sandbox.caches.keys = async () => ['another-app', 'ruview-v10-old'];
+  worker.sandbox.caches.delete = async key => { deleted.push(key); return true; };
+  let work;
+  worker.listeners.activate({ waitUntil: promise => { work = promise; } });
+  await work;
+  assert.deepEqual(deleted, ['ruview-v10-old']);
+});
+
 test('public shell can fall back offline without replaying live API data', async () => {
   const worker = loadServiceWorker();
   worker.sandbox.caches.match = async () => ({ release: 'offline-shell' });
