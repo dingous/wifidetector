@@ -1,161 +1,425 @@
-/** Real ESP32 motion evidence with a schematic 3D radio display. */
-import { SensingService } from '../services/sensing.service.js';
-import { temporalMotionView } from './temporal-motion-view.js';
+/**
+ * SensingTab — Live WiFi Sensing Visualization
+ *
+ * Connects to the sensing WebSocket service and renders:
+ *   1. A 3D Gaussian-splat signal field (via gaussian-splats.js)
+ *   2. An overlay HUD with real-time metrics (RSSI, variance, bands, classification)
+ */
+
+import { sensingService } from '../services/sensing.service.js';
 import { GaussianSplatRenderer } from './gaussian-splats.js';
+import { temporalMotionView } from './temporal-motion-view.js';
 
 export class SensingTab {
+  /** @param {HTMLElement} container - the #sensing section element */
   constructor(container, { service } = {}) {
     this.container = container;
-    this._service = service || new SensingService({ allowSimulation: false });
-    this._signalMap = null;
-    this._lastMapData = null;
-    this._mapObserver = null;
-    this._disposed = false;
+    this._service = service || sensingService;
+    this.splatRenderer = null;
     this._unsubData = null;
     this._unsubState = null;
-    this._motionTimer = null;
-    this._lastMotionAt = 0;
+    this._resizeObserver = null;
+    this._threeLoaded = false;
+    this._lastRealFrameAt = 0;
+    this._signalTimer = null;
   }
 
   async init() {
-    this.container.innerHTML = `
-      <h2>Movimento — ESP32 real</h2>
-      <div id="sensingSourceBanner" class="sensing-source-banner sensing-source-reconnecting">
-        Conectando à ESP32…
-      </div>
-      <div class="sensing-card" id="temporalMotionCard">
-        <div class="sensing-card-title">Movimento detectado pelo sinal Wi-Fi</div>
-        <div class="sensing-big-value" id="temporalMotionLabel" role="status" aria-live="polite">
-          Aguardando sinal válido
-        </div>
-        <p id="temporalMotionDetail">Aguardando medições da placa.</p>
-        <p id="temporalSignalDetail">Sinal da ESP32 indisponível.</p>
-        <p>Indicador experimental ajustado às gravações deste cômodo.
-          Sem movimento não confirma ausência de pessoas.</p>
-        <p><strong>Vermelho: movimento · Verde: sem movimento · Cinza: sem sinal</strong></p>
-      </div>
-      <div class="sensing-card">
-        <h3>Mapa 3D do sinal Wi-Fi</h3>
-        <p>Vermelho: movimento detectado. Verde: sem movimento detectado. Cinza: sem sinal.</p>
-        <p>Grade e esferas são esquemáticas: não representam paredes, cômodos ou localização de pessoas.
-          O tamanho dos pontos usa amplitudes reais da ESP32. Arraste para girar e use a roda para aproximar.</p>
-        <div id="radioSignalMap" style="width:100%;height:450px;border-radius:8px;overflow:hidden">
-          Carregando mapa 3D…
-        </div>
-      </div>
-    `;
-    this._paintMotion('unavailable');
-    void this._loadMap();
-    this._unsubData = this._service.onData(data => this._onSensingData(data));
-    this._unsubState = this._service.onStateChange(state => this._onStateChange(state));
-    this._service.start();
-    this._motionTimer = setInterval(() => {
-      if (Date.now() - this._lastMotionAt > 1500) this._showUnavailable();
+    this._buildDOM();
+    await this._loadThree();
+    this._initSplatRenderer();
+    this._connectService();
+    this._setupResize();
+    this._signalTimer = setInterval(() => {
+      if (Date.now() - this._lastRealFrameAt > 1500) this._clearRealSignal();
     }, 500);
   }
 
-  _showUnavailable() {
-    this._lastMotionAt = 0;
-    this._signalMap?.clear();
-    this._lastMapData = null;
-    this._paintMotion('unavailable');
-    this._setText('temporalMotionLabel', 'Aguardando sinal válido');
-    this._setText('temporalMotionDetail', 'Sem medição recente da ESP32.');
-    this._setText('temporalSignalDetail', 'Sinal da ESP32 indisponível.');
+  // ---- DOM construction --------------------------------------------------
+
+  _buildDOM() {
+    this.container.innerHTML = `
+      <h2>Live WiFi Sensing</h2>
+
+      <!-- Data-source status banner — updated by _onStateChange -->
+      <div id="sensingSourceBanner" class="sensing-source-banner sensing-source-reconnecting"
+           role="status" aria-live="polite">
+        RECONNECTING...
+      </div>
+
+      <div class="sensing-layout">
+        <!-- 3D viewport -->
+        <div class="sensing-viewport" id="sensingViewport">
+          <div class="sensing-loading">Loading 3D engine...</div>
+        </div>
+
+        <!-- Side panel -->
+        <div class="sensing-panel">
+          <!-- Connection -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">Connection</div>
+            <div class="sensing-connection">
+              <span class="sensing-dot" id="sensingDot"></span>
+              <span id="sensingState">Connecting...</span>
+              <span class="sensing-source" id="sensingSource"></span>
+            </div>
+          </div>
+
+          <!-- RSSI -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">RSSI</div>
+            <div class="sensing-big-value" id="sensingRssi">-- dBm</div>
+            <canvas id="sensingSparkline" width="200" height="40"></canvas>
+          </div>
+
+          <!-- Signal Features -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">Signal Features</div>
+            <div class="sensing-meters">
+              <div class="sensing-meter">
+                <label>Variance</label>
+                <div class="sensing-bar"><div class="sensing-bar-fill" id="barVariance"></div></div>
+                <span class="sensing-meter-val" id="valVariance">0</span>
+              </div>
+              <div class="sensing-meter">
+                <label>Motion Band</label>
+                <div class="sensing-bar"><div class="sensing-bar-fill motion" id="barMotion"></div></div>
+                <span class="sensing-meter-val" id="valMotion">0</span>
+              </div>
+              <div class="sensing-meter">
+                <label>Breathing Band</label>
+                <div class="sensing-bar"><div class="sensing-bar-fill breath" id="barBreath"></div></div>
+                <span class="sensing-meter-val" id="valBreath">0</span>
+              </div>
+              <div class="sensing-meter">
+                <label>Spectral Power</label>
+                <div class="sensing-bar"><div class="sensing-bar-fill spectral" id="barSpectral"></div></div>
+                <span class="sensing-meter-val" id="valSpectral">0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Classification -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">Movimento calibrado — ESP32 real</div>
+            <div class="sensing-classification" id="sensingClassification">
+              <div class="sensing-class-label" id="classLabel" style="color:#6b7280">AGUARDANDO SINAL</div>
+              <div class="sensing-confidence">
+                <label>Índice / limiar</label>
+                <div class="sensing-bar"><div class="sensing-bar-fill confidence" id="barConfidence"></div></div>
+                <span class="sensing-meter-val" id="valConfidence">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Setup info -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">About This Data</div>
+            <p class="sensing-about-text">
+              Metrics are computed from WiFi Channel State Information (CSI).
+              <strong><span id="sensingNodeCount">0</span> ESP32 node(s)</strong> connected.
+              Movimento experimental com limiar ajustado às gravações deste cômodo.
+              O mapa é esquemático: não localiza pessoas ou paredes.
+              Ausência de movimento não confirma cômodo vazio. Pose e presença parada não validadas.
+            </p>
+          </div>
+
+          <!-- Node Status -->
+          <div class="sensing-card" id="sensingNodeCards">
+            <div class="sensing-card-title">NODE STATUS</div>
+            <div id="nodeStatusContainer"></div>
+          </div>
+
+          <!-- Extra info -->
+          <div class="sensing-card">
+            <div class="sensing-card-title">Details</div>
+            <div class="sensing-details">
+              <div class="sensing-detail-row">
+                <span>Dominant Freq</span><span id="valDomFreq">0 Hz</span>
+              </div>
+              <div class="sensing-detail-row">
+                <span>Change Points</span><span id="valChangePoints">0</span>
+              </div>
+              <div class="sensing-detail-row">
+                <span>Sample Rate</span><span id="valSampleRate">--</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---- Three.js loading --------------------------------------------------
+
+  async _loadThree() {
+    if (window.THREE) {
+      this._threeLoaded = true;
+      return;
+    }
+
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = './vendor/three-r128.min.js';
+      script.onload = () => {
+        this._threeLoaded = true;
+        resolve();
+      };
+      script.onerror = () => reject(new Error('Failed to load Three.js'));
+      document.head.appendChild(script);
+    });
+  }
+
+  // ---- Splat renderer ----------------------------------------------------
+
+  _initSplatRenderer() {
+    const viewport = this.container.querySelector('#sensingViewport');
+    if (!viewport) return;
+
+    // Remove loading message
+    viewport.innerHTML = '';
+
+    try {
+      this.splatRenderer = new GaussianSplatRenderer(viewport, {
+        width: viewport.clientWidth,
+        height: viewport.clientHeight || 500,
+        realMotionOnly: true,
+      });
+    } catch (e) {
+      console.error('[SensingTab] Failed to init splat renderer:', e);
+      viewport.innerHTML = '<div class="sensing-loading">3D rendering unavailable</div>';
+    }
+  }
+
+  // ---- Service connection ------------------------------------------------
+
+  _connectService() {
+    this._service.start();
+
+    this._unsubData = this._service.onData((data) => this._onSensingData(data));
+    this._unsubState = this._service.onStateChange((state) => this._onStateChange(state));
   }
 
   _onSensingData(data) {
-    const motion = temporalMotionView(data);
-    this._lastMapData = data;
-    this._signalMap?.update(data);
-    this._paintMotion(motion.state);
-    this._setText('temporalMotionLabel', motion.label);
-    this._setText('temporalMotionDetail', motion.detail);
-    if (!motion.valid) {
-      this._lastMotionAt = 0;
-      this._setText('temporalSignalDetail', 'Sinal da ESP32 indisponível.');
-      return;
+    const realMotion = temporalMotionView(data);
+    if (realMotion.valid) this._lastRealFrameAt = Date.now();
+    // Update 3D view
+    if (this.splatRenderer) {
+      this.splatRenderer.update(data);
     }
-    this._lastMotionAt = Date.now();
-    const node = data.node_features.find(n => n.node_id === 1);
-    const rssi = Number.isFinite(node.rssi_dbm) ? `${node.rssi_dbm.toFixed(0)} dBm` : 'indisponível';
-    const fps = Number.isFinite(node.frame_rate_hz) ? `${node.frame_rate_hz.toFixed(1)} quadros/s` : 'taxa indisponível';
-    this._setText('temporalSignalDetail', `ESP32 conectada · sinal ${rssi} · ${fps}`);
+
+    // Update HUD
+    this._updateHUD(data);
+
+    // Update per-node panels
+    this._updateNodePanels(data);
   }
 
   _onStateChange(state) {
-    if (state !== 'connected') this._showUnavailable();
-    const live = state === 'connected' && this._service.dataSource === 'live';
-    const text = state === 'auth-required'
-      ? 'Token necessário — configure o acesso à API.'
-      : live ? 'Dados reais da ESP32 · simulação desativada'
-        : 'Aguardando conexão com dados reais da ESP32';
-    this._setText('sensingSourceBanner', text);
+    if (state !== 'connected') this._clearRealSignal();
+    const dot    = this.container.querySelector('#sensingDot');
+    const text   = this.container.querySelector('#sensingState');
     const banner = this.container.querySelector('#sensingSourceBanner');
-    if (banner) banner.className = 'sensing-source-banner ' +
-      (live ? 'sensing-source-live' : 'sensing-source-reconnecting');
+
+    if (dot && text) {
+      const stateLabels = {
+        disconnected: 'Disconnected',
+        connecting:   'Connecting...',
+        connected:    'Connected',
+        reconnecting: 'Reconnecting...',
+        simulated:    'Simulated',
+        'auth-required': 'API token required',
+      };
+      dot.className = 'sensing-dot ' + state;
+      text.textContent = stateLabels[state] || state;
+    }
+
+    if (banner) {
+      // Map the service's dataSource to banner text and CSS modifier class.
+      const dataSource = this._service.dataSource;
+      const bannerConfig = {
+        'live':              { text: 'LIVE \u2014 ESP32 HARDWARE',           cls: 'sensing-source-live' },
+        'server-simulated':  { text: 'SIMULATED \u2014 NO HARDWARE',        cls: 'sensing-source-server-sim' },
+        'reconnecting':      { text: 'RECONNECTING...',                    cls: 'sensing-source-reconnecting' },
+        'unreachable':       { text: 'NO DATA \u2014 SERVER UNREACHABLE',   cls: 'sensing-source-simulated' },
+        'simulated':         { text: 'INVENTED DATA \u2014 NOT MEASURED',   cls: 'sensing-source-simulated' },
+        'auth-required':     { text: 'API TOKEN REQUIRED \u2014 SETTINGS \u2192 API ACCESS', cls: 'sensing-source-simulated' },
+      };
+      const cfg = bannerConfig[dataSource] || bannerConfig.reconnecting;
+      banner.textContent = cfg.text;
+      banner.className = 'sensing-source-banner ' + cfg.cls;
+    }
+  }
+
+  // ---- HUD update --------------------------------------------------------
+
+  _updateHUD(data) {
+    const f = data.features || {};
+    const motion = temporalMotionView(data);
+
+    // Node count
+    const nodeCount = (data.nodes || []).length;
+    const countEl = this.container.querySelector('#sensingNodeCount');
+    if (countEl) countEl.textContent = String(nodeCount);
+
+    // RSSI
+    this._setText('sensingRssi', `${(f.mean_rssi || -80).toFixed(1)} dBm`);
+    this._setText('sensingSource', data.source || '');
+
+    // Bars (scale to 0-100%)
+    this._setBar('barVariance', f.variance, 10, 'valVariance', f.variance);
+    this._setBar('barMotion', f.motion_band_power, 0.5, 'valMotion', f.motion_band_power);
+    this._setBar('barBreath', f.breathing_band_power, 0.3, 'valBreath', f.breathing_band_power);
+    this._setBar('barSpectral', f.spectral_power, 2.0, 'valSpectral', f.spectral_power);
+
+    // Classification
+    const label = this.container.querySelector('#classLabel');
+    if (label) {
+      label.textContent = motion.label.toUpperCase();
+      label.className = 'sensing-class-label';
+      label.style.color = !motion.valid ? '#6b7280' : motion.state === 'moving' ? '#dc2626' : '#15803d';
+    }
+
+    const temporal = data.node_features?.find(n => n.node_id === 1)?.temporal_motion;
+    this._setBar('barConfidence', motion.valid ? temporal.score : 0, 1.0, 'valConfidence',
+      motion.valid ? `${temporal.score.toFixed(4)} / ${temporal.threshold.toFixed(4)}` : '--');
+
+    // Details
+    this._setText('valDomFreq', (f.dominant_freq_hz || 0).toFixed(3) + ' Hz');
+    this._setText('valChangePoints', String(f.change_points || 0));
+    const srcLabel = (data.source === 'simulated' || data.source === 'simulate') ? 'sim' : data.source || 'live';
+    this._setText('valSampleRate', srcLabel);
+
+    // Sparkline
+    this._drawSparkline();
   }
 
   _setText(id, text) {
-    const element = this.container.querySelector('#' + id);
-    if (element) element.textContent = text;
+    const el = this.container.querySelector('#' + id);
+    if (el) el.textContent = text;
   }
 
-  _paintMotion(state) {
-    const palette = {
-      moving: { color: '#dc2626', background: 'rgba(220,38,38,0.08)' },
-      quiet: { color: '#15803d', background: 'rgba(21,128,61,0.08)' },
-      unavailable: { color: '#6b7280', background: 'rgba(107,114,128,0.08)' },
-    };
-    const selected = palette[state] || palette.unavailable;
-    const label = this.container.querySelector('#temporalMotionLabel');
-    const card = this.container.querySelector('#temporalMotionCard');
-    if (label) {
-      label.style.color = selected.color;
-      label.style.fontSize = 'clamp(1.8rem, 5vw, 3rem)';
-      label.style.fontWeight = '800';
-      label.style.textTransform = 'uppercase';
-      label.style.padding = '16px 0';
+  _clearRealSignal() {
+    this.splatRenderer?.clear();
+    const label = this.container.querySelector('#classLabel');
+    if (label) { label.textContent = 'SEM SINAL VÁLIDO'; label.style.color = '#6b7280'; }
+    this._setText('valConfidence', '--');
+  }
+
+  _setBar(barId, value, maxVal, valId, displayVal) {
+    const bar = this.container.querySelector('#' + barId);
+    if (bar) {
+      const pct = Math.min(100, Math.max(0, ((value || 0) / maxVal) * 100));
+      bar.style.width = pct + '%';
     }
-    if (card) {
-      card.style.borderLeft = `4px solid ${selected.color}`;
-      card.style.backgroundColor = selected.background;
+    if (valId && displayVal != null) {
+      const el = this.container.querySelector('#' + valId);
+      if (el) el.textContent = typeof displayVal === 'number' ? displayVal.toFixed(3) : displayVal;
     }
   }
 
-  async _loadMap() {
-    const viewport = this.container.querySelector('#radioSignalMap');
-    try {
-      if (!window.THREE) await new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = './vendor/three-r128.min.js';
-        script.onload = resolve;
-        script.onerror = reject;
-        document.head.appendChild(script);
-      });
-      if (this._disposed) return;
-      viewport.textContent = '';
-      this._signalMap = new GaussianSplatRenderer(viewport, {
-        width: viewport.clientWidth || 800, height: 450, realMotionOnly: true,
-      });
-      this._signalMap.clear();
-      if (this._lastMapData) this._signalMap.update(this._lastMapData);
-      this._mapObserver = new ResizeObserver(() => {
-        if (viewport.clientWidth > 0) this._signalMap.resize(viewport.clientWidth, 450);
-      });
-      this._mapObserver.observe(viewport);
-    } catch {
-      if (!this._disposed) viewport.textContent = 'Mapa 3D indisponível; o indicador real de movimento continua ativo.';
+  _drawSparkline() {
+    const canvas = this.container.querySelector('#sensingSparkline');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const history = this._service.getRssiHistory();
+    if (history.length < 2) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const min = Math.min(...history) - 2;
+    const max = Math.max(...history) + 2;
+    const range = max - min || 1;
+
+    ctx.beginPath();
+    ctx.strokeStyle = '#32b8c6';
+    ctx.lineWidth = 1.5;
+
+    for (let i = 0; i < history.length; i++) {
+      const x = (i / (history.length - 1)) * w;
+      const y = h - ((history[i] - min) / range) * h;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // ---- Per-node panels ---------------------------------------------------
+
+  _updateNodePanels(data) {
+    const container = this.container.querySelector('#nodeStatusContainer');
+    if (!container) return;
+    const nodeFeatures = data.node_features || [];
+    if (nodeFeatures.length === 0) {
+      container.textContent = '';
+      const msg = document.createElement('div');
+      msg.style.cssText = 'color:#888;font-size:12px;padding:8px;';
+      msg.textContent = 'No nodes detected';
+      container.appendChild(msg);
+      return;
+    }
+    const NODE_COLORS = ['#00ccff', '#ff6600', '#00ff88', '#ff00cc', '#ffcc00', '#8800ff', '#00ffcc', '#ff0044'];
+    container.textContent = '';
+    for (const nf of nodeFeatures) {
+      const color = NODE_COLORS[nf.node_id % NODE_COLORS.length];
+      const statusColor = nf.stale ? '#888' : '#0f0';
+
+      const row = document.createElement('div');
+      row.style.cssText = `display:flex;align-items:center;gap:8px;padding:6px 8px;margin-bottom:4px;background:rgba(255,255,255,0.03);border-radius:6px;border-left:3px solid ${color};`;
+
+      const idCol = document.createElement('div');
+      idCol.style.minWidth = '50px';
+      const nameEl = document.createElement('div');
+      nameEl.style.cssText = `font-size:11px;font-weight:600;color:${color};`;
+      nameEl.textContent = 'Node ' + nf.node_id;
+      const statusEl = document.createElement('div');
+      statusEl.style.cssText = `font-size:9px;color:${statusColor};`;
+      statusEl.textContent = nf.stale ? 'STALE' : 'ACTIVE';
+      idCol.appendChild(nameEl);
+      idCol.appendChild(statusEl);
+
+      const metricsCol = document.createElement('div');
+      metricsCol.style.cssText = 'flex:1;font-size:10px;color:#aaa;';
+      metricsCol.textContent = (nf.rssi_dbm || -80).toFixed(0) + ' dBm · var ' + (nf.features?.variance || 0).toFixed(1);
+
+      const classCol = document.createElement('div');
+      classCol.style.cssText = 'font-size:10px;font-weight:600;color:#ccc;';
+      const view = temporalMotionView({ ...data, node_features: [nf] });
+      classCol.textContent = view.label;
+
+      row.appendChild(idCol);
+      row.appendChild(metricsCol);
+      row.appendChild(classCol);
+      container.appendChild(row);
     }
   }
+
+  // ---- Resize ------------------------------------------------------------
+
+  _setupResize() {
+    const viewport = this.container.querySelector('#sensingViewport');
+    if (!viewport || !window.ResizeObserver) return;
+
+    this._resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (this.splatRenderer) {
+          this.splatRenderer.resize(entry.contentRect.width, entry.contentRect.height);
+        }
+      }
+    });
+    this._resizeObserver.observe(viewport);
+  }
+
+  // ---- Cleanup -----------------------------------------------------------
 
   dispose() {
-    this._disposed = true;
-    this._mapObserver?.disconnect();
-    this._signalMap?.dispose();
-    if (this._motionTimer) clearInterval(this._motionTimer);
+    if (this._signalTimer) clearInterval(this._signalTimer);
     if (this._unsubData) this._unsubData();
     if (this._unsubState) this._unsubState();
+    if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (this.splatRenderer) this.splatRenderer.dispose();
     this._service.stop();
   }
 }

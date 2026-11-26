@@ -615,4 +615,4 @@ export class SensingService {
 }
 
 // Singleton
-export const sensingService = new SensingService();
+export const sensingService = new SensingService({ allowSimulation: false });

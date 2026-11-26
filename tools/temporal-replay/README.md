@@ -66,6 +66,13 @@ Live Demo and Sensing share the same real-stream panel and WebGL canvas. Tab
 switches move that panel without inventing new data, duplicating element IDs,
 starting a second renderer or enabling a client simulation fallback.
 
+The operator can select `profile: original-calibrated` to restore the upstream
+tab layout instead of the single-ESP32 profile. In that layout Sensing retains
+its original viewport and side panels, while its motion classification uses the
+published temporal score and calibrated threshold. The real-only renderer and
+no-signal timeout remain enabled; this UI rollback does not change firmware,
+recordings, server-side processing or the installed threshold.
+
 Quiet motion evidence cannot distinguish an empty room from a stationary person.
 Existing adaptive model feature fields and runtime occupancy heuristics are not
 retrained by this tool. A validation file containing only decisions and no raw
