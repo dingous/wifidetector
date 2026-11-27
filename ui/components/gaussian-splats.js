@@ -104,6 +104,15 @@ export class GaussianSplatRenderer {
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
+    if (this.realMotionOnly) {
+      container.style.position = 'relative';
+      this.motionBadge = document.createElement('div');
+      this.motionBadge.setAttribute('role', 'status');
+      this.motionBadge.setAttribute('aria-live', 'polite');
+      this.motionBadge.style.cssText = 'position:absolute;top:16px;left:16px;right:16px;padding:12px 16px;border-radius:8px;font:700 14px system-ui;letter-spacing:.04em;pointer-events:none;z-index:2';
+      container.appendChild(this.motionBadge);
+      this._setMotionHighlight('unavailable');
+    }
 
     // Grid & room
     this._createRoom(THREE);
@@ -422,7 +431,24 @@ export class GaussianSplatRenderer {
 
   // ---- Render loop -------------------------------------------------------
 
+  _setMotionHighlight(state) {
+    if (!this.motionBadge) return;
+    const moving = state === 'moving';
+    const unavailable = state === 'unavailable';
+    const color = unavailable ? '#9ca3af' : moving ? '#ff4545' : '#48d597';
+    this.motionBadge.textContent = unavailable ? 'SEM SINAL VÁLIDO' :
+      moving ? '● MOVIMENTO DETECTADO — ESP32' : '● SEM MOVIMENTO DETECTADO';
+    this.motionBadge.style.color = color;
+    this.motionBadge.style.background = moving ? 'rgba(100,0,0,.92)' : 'rgba(10,10,18,.88)';
+    this.motionBadge.style.border = '1px solid ' + color;
+    this.renderer.domElement.style.boxShadow = moving ? 'inset 0 0 0 4px #ff4545' : 'none';
+    // Outline overlays the canvas without recoloring the original CSI field.
+    this.motionBadge.parentNode.style.outline = moving ? '3px solid #ff4545' : 'none';
+    this.motionBadge.parentNode.style.outlineOffset = '-3px';
+  }
+
   clear() {
+    this._setMotionHighlight('unavailable');
     if (!this.fieldPoints) return;
     const attributes = this.fieldPoints.geometry.attributes;
     attributes.splatColor.array.fill(0.42);
@@ -434,6 +460,7 @@ export class GaussianSplatRenderer {
   _updateRealSignal(data) {
     const motion = temporalMotionView(data);
     if (!motion.valid) { this.clear(); return; }
+    this._setMotionHighlight(motion.state);
     const values = data.signal_field?.values;
     const attributes = this.fieldPoints.geometry.attributes;
     const count = attributes.splatSize.array.length;
@@ -481,6 +508,7 @@ export class GaussianSplatRenderer {
     if (this._animFrame) {
       cancelAnimationFrame(this._animFrame);
     }
+    this.motionBadge?.remove();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);

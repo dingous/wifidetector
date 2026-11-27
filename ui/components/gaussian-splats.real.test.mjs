@@ -27,3 +27,22 @@ test('real 3D field uses temporal decision, discards simulated sources and ignor
   renderer.update({ ...frame(0.1), source: 'simulated' });
   assert.equal(attributes.splatColor.array[0], attributes.splatColor.array[1]);
 });
+
+
+test('map highlights only calibrated movement and clears on missing signal', () => {
+  const renderer = Object.create(GaussianSplatRenderer.prototype);
+  renderer.realMotionOnly = true;
+  renderer.motionBadge = { style: {}, parentNode: { style: {} } };
+  renderer.renderer = { domElement: { style: {} } };
+  const attributes = Object.fromEntries(['splatColor', 'splatOpacity', 'splatSize'].map(
+    key => [key, { array: new Float32Array(key === 'splatColor' ? 12 : 4) }]));
+  renderer.fieldPoints = { geometry: { attributes } };
+  renderer.update(frame(0.1));
+  assert.match(renderer.motionBadge.textContent, /^● MOVIMENTO DETECTADO/);
+  assert.match(renderer.motionBadge.parentNode.style.outline, /solid/);
+  renderer.update(frame(0.05));
+  assert.match(renderer.motionBadge.textContent, /SEM MOVIMENTO/);
+  assert.equal(renderer.motionBadge.parentNode.style.outline, 'none');
+  renderer.update({ ...frame(0.1), source: 'simulated' });
+  assert.equal(renderer.motionBadge.textContent, 'SEM SINAL VÁLIDO');
+});
