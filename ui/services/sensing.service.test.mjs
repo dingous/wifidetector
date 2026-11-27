@@ -147,3 +147,20 @@ test('reconnect() leaves auth-required and tries again', async () => {
   assert.equal(svc.state, 'connected');
   assert.equal(svc.authRequired, null);
 });
+
+
+test('all subscribers share confirmed real motion; edge telemetry does not reset CSI history', async () => {
+  const { SensingService } = await import('./sensing.service.js');
+  const { temporalMotionView } = await import('../components/temporal-motion-view.js');
+  const service = new SensingService({ allowSimulation: false });
+  const states = [];
+  service.onData(data => states.push(temporalMotionView(data).state));
+  for (const timestamp of [1, 1.2, 1.4, 1.6, 1.81]) {
+    service._handleData({ source:'esp32', timestamp, node_features:[{node_id:1,stale:false,last_seen_ms:0,temporal_motion:{score:.1,threshold:.07}}] });
+    service._handleData({ type:'edge_vitals' });
+  }
+  assert.deepEqual(states, ['quiet','quiet','quiet','quiet','moving']);
+  service._setState('reconnecting');
+  service._handleData({ source:'esp32', timestamp:2, node_features:[{node_id:1,stale:false,last_seen_ms:0,temporal_motion:{score:.1,threshold:.07}}] });
+  assert.equal(states.at(-1), 'quiet');
+});

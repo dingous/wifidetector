@@ -1,3 +1,4 @@
+import { TemporalMotionFilter } from '../components/temporal-motion-view.js';
 import { resolveWsUrl, probeWsAuthRequired } from './ws-ticket.js';
 import { apiService } from './api.service.js';
 /**
@@ -73,6 +74,7 @@ function clientSimulationAllowed() {
 export class SensingService {
   constructor({ allowSimulation = true } = {}) {
     this._allowSimulation = allowSimulation;
+    this._motionFilter = new TemporalMotionFilter();
     /** @type {WebSocket|null} */
     this._ws = null;
     this._listeners = new Set();
@@ -537,6 +539,9 @@ export class SensingService {
   // ---- Data handling -----------------------------------------------------
 
   _handleData(data) {
+    // Edge telemetry is not a CSI frame and must not reset motion confirmation.
+    if (data.type === 'edge_vitals') return;
+    this._motionFilter.update(data);
     this._lastMessage = data;
 
     // Track the server's source field from each frame so the UI
@@ -585,6 +590,7 @@ export class SensingService {
   _setState(newState) {
     if (newState === this._state) return;
     this._state = newState;
+    if (newState !== 'connected') this._motionFilter.reset();
     for (const cb of this._stateListeners) {
       try { cb(newState); } catch (e) { /* ignore */ }
     }

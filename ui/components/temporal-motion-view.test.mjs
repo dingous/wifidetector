@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { temporalMotionView } from './temporal-motion-view.js';
+import { temporalMotionView, TemporalMotionFilter } from './temporal-motion-view.js';
 
 const frame = (score = 0.05) => ({ source: 'esp32', node_features: [{
   node_id: 1, stale: false, last_seen_ms: 10,
@@ -23,4 +23,40 @@ test('rejects simulated, stale, missing and malformed measurements', () => {
   const old = frame(); old.node_features[0].last_seen_ms = 501;
   assert.equal(temporalMotionView(old).valid, false);
   assert.equal(temporalMotionView(old).state, 'unavailable');
+});
+
+
+const timed = (time, score) => ({ ...frame(score), timestamp: time });
+test('confirmation rejects brief spikes but retains sustained walking and bridges short dips', () => {
+  const filter = new TemporalMotionFilter();
+  const samples = [[0, .05], [.1, .1], [.3, .1], [.4, .05], [.5, .05]];
+  for (const [t, score] of samples) assert.equal(filter.update(timed(t, score)).state, 'quiet');
+  for (const t of [1, 1.2, 1.4, 1.6]) assert.equal(filter.update(timed(t, .1)).state, 'quiet');
+  const moving = timed(1.81, .1);
+  assert.equal(filter.update(moving).state, 'moving');
+  assert.equal(temporalMotionView(moving).state, 'moving');
+  assert.equal(moving.node_features[0].temporal_motion.score, .1);
+  assert.equal(filter.update(timed(2, .05)).state, 'moving');
+  assert.equal(filter.update(timed(2.2, .1)).state, 'moving');
+  for (const t of [2.4, 2.6, 2.8]) assert.equal(filter.update(timed(t, .05)).state, 'moving');
+  assert.equal(filter.update(timed(3.01, .05)).state, 'quiet');
+});
+test('invalid data, gaps, clock resets and threshold changes discard confirmation', () => {
+  for (const interruption of ['stale', 'gap', 'backwards', 'threshold', 'simulated']) {
+    const filter = new TemporalMotionFilter();
+    for (const t of [1, 1.2, 1.4, 1.6, 1.81]) filter.update(timed(t, .1));
+    const next = timed(2, .1);
+    if (interruption === 'stale') next.node_features[0].stale = true;
+    if (interruption === 'gap') next.timestamp = 3;
+    if (interruption === 'backwards') next.timestamp = .1;
+    if (interruption === 'threshold') next.node_features[0].temporal_motion.threshold = .08;
+    if (interruption === 'simulated') next.source = 'simulated';
+    assert.notEqual(filter.update(next).state, 'moving');
+  }
+});
+test('duplicate frames cannot confirm motion and JSON flags cannot bypass confirmation', () => {
+  const filter = new TemporalMotionFilter();
+  for (let i = 0; i < 50; i++) assert.equal(filter.update(timed(1, .1)).state, 'quiet');
+  const spoof = { ...timed(1.2, .05), client_motion: { state: 'moving' } };
+  assert.equal(temporalMotionView(spoof).state, 'quiet');
 });

@@ -101,7 +101,7 @@ export class SensingTab {
 
           <!-- Classification -->
           <div class="sensing-card">
-            <div class="sensing-card-title">Movimento calibrado — ESP32 real</div>
+            <div class="sensing-card-title">Movimento calibrado — ESP32 real · filtro temporal</div>
             <div class="sensing-classification" id="sensingClassification">
               <div class="sensing-class-label" id="classLabel" style="color:#6b7280">AGUARDANDO SINAL</div>
               <div class="sensing-confidence">
@@ -119,6 +119,7 @@ export class SensingTab {
               Metrics are computed from WiFi Channel State Information (CSI).
               <strong><span id="sensingNodeCount">0</span> ESP32 node(s)</strong> connected.
               Movimento experimental com limiar ajustado às gravações deste cômodo.
+              Confirmação de movimento: 0,8 s; retorno ao repouso: 0,6 s.
               O mapa é esquemático: não localiza pessoas ou paredes.
               Ausência de movimento não confirma cômodo vazio. Pose e presença parada não validadas.
             </p>
@@ -386,7 +387,7 @@ export class SensingTab {
 
       const classCol = document.createElement('div');
       classCol.style.cssText = 'font-size:10px;font-weight:600;color:#ccc;';
-      const view = temporalMotionView({ ...data, node_features: [nf] });
+      const view = nf.node_id === 1 ? temporalMotionView(data) : temporalMotionView({ ...data, node_features: [nf] });
       classCol.textContent = view.label;
 
       row.appendChild(idCol);

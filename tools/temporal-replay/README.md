@@ -99,3 +99,21 @@ cargo test --locked --manifest-path tools/temporal-replay/Cargo.toml
 
 Unit tests use deterministic artificial inputs solely to verify the algorithm
 and parser. Measurement reports must use actual recordings, never these fixtures.
+
+
+## Browser motion confirmation review
+
+`node tools/temporal-replay/filter-confirmation.mjs still=C:/private/still.jsonl walking=C:/private/walking.jsonl`
+recomputes the normalized 32-frame score from real captures and executes the
+same browser confirmation filter as the live UI. Output contains aggregate
+counts only. Raw scores and the server API remain unchanged; this is an alert
+confirmation layer (0.8 s above the calibrated threshold to enter, 0.6 s below
+to leave), not a new presence model. Gaps, invalid frames and reconnects reset
+confirmation. All UI subscribers receive the same confirmed view.
+
+Counts describe a retrospective review of the same sessions used to choose the
+confirmation duration. They are not independent accuracy estimates. Continuous
+counts carry state within each recording; cold-start counts restart at each
+block to expose the initial detection delay. Sustained interference can still
+trigger alerts. Sub-0.8 s movement can be suppressed along with brief noise.
+Live walking and quiet validation remains necessary after installation.
