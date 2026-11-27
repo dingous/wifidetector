@@ -117,3 +117,20 @@ counts carry state within each recording; cold-start counts restart at each
 block to expose the initial detection delay. Sustained interference can still
 trigger alerts. Sub-0.8 s movement can be suppressed along with brief noise.
 Live walking and quiet validation remains necessary after installation.
+
+
+## Published-score recovery replay
+
+`node tools/temporal-replay/published-motion.mjs still=C:/private/still.jsonl walking=C:/private/walking.jsonl`
+executes the UI filter on the original published temporal scores, including null
+windows. This is the appropriate replay for stream interruption diagnostics;
+recomputing scores from exported amplitudes would omit backend grid resets.
+
+When an already confirmed movement loses its score during a fresh, online
+radio window rebuild, the UI remains unavailable. Decision memory can resume
+only on a valid above-maintenance-threshold sample within 2.0 seconds of the
+last confirmed sample. This deadline never extends on missing frames. Source
+changes, stale nodes, malformed scores, clock resets, changed thresholds and
+longer gaps discard that memory. A quiet recovery never resumes movement.
+The new logic removes extra onset delay after a short rebuild; it does not
+remove genuine missing-score intervals or mix 128/192-subcarrier windows.
