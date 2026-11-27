@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GaussianSplatRenderer } from './gaussian-splats.js';
 
-const frame = score => ({ source: 'esp32', nodes: [{ node_id: 1, amplitude: [2, 8] }],
+const frame = score => ({ source: 'esp32', signal_field: { values: [0, 0.25, 0.5, 1] }, nodes: [{ node_id: 1, amplitude: [2, 8] }],
   node_features: [{ node_id: 1, last_seen_ms: 0, stale: false,
     temporal_motion: { score, threshold: 0.07 } }] });
 
@@ -16,10 +16,14 @@ test('real 3D field uses temporal decision, discards simulated sources and ignor
   };
   renderer.fieldPoints = { geometry: { attributes } };
   renderer.update({ ...frame(0.05), classification: { presence: true, motion_level: 'active' } });
-  assert.ok(attributes.splatColor.array[1] > attributes.splatColor.array[0]);
+  assert.equal(attributes.splatColor.array[2], 1);
+  assert.equal(attributes.splatColor.array[9], 1);
+  const originalField = [...attributes.splatColor.array];
   assert.equal(renderer.bodyBlob, undefined);
   renderer.update(frame(0.1));
-  assert.ok(attributes.splatColor.array[0] > attributes.splatColor.array[1]);
+  assert.deepEqual([...attributes.splatColor.array], originalField);
+  renderer.update({ ...frame(0.1), signal_field: { values: [NaN, 0, 0, 0] } });
+  assert.equal(attributes.splatColor.array[0], attributes.splatColor.array[1]);
   renderer.update({ ...frame(0.1), source: 'simulated' });
   assert.equal(attributes.splatColor.array[0], attributes.splatColor.array[1]);
 });

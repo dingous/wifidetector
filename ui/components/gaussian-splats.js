@@ -434,20 +434,23 @@ export class GaussianSplatRenderer {
   _updateRealSignal(data) {
     const motion = temporalMotionView(data);
     if (!motion.valid) { this.clear(); return; }
-    const amps = data.nodes?.find(node => node.node_id === 1)?.amplitude;
-    if (!Array.isArray(amps) || amps.length < 2) return;
-    if (amps.some(value => !Number.isFinite(value) || value < 0)) { this.clear(); return; }
-    const max = Math.max(1, ...amps.slice(0, 56));
+    const values = data.signal_field?.values;
     const attributes = this.fieldPoints.geometry.attributes;
-    const rgb = motion.state === 'moving' ? [1, 0.08, 0.04] : [0.05, 0.8, 0.25];
-    // The floor is a schematic amplitude display, not recovered room geometry.
-    // Color encodes the measured global motion decision, never a body location.
-    const bins = Math.min(56, amps.length);
-    for (let i = 0; i < attributes.splatSize.array.length; i++) {
-      const intensity = amps[i % bins] / max;
+    const count = attributes.splatSize.array.length;
+    // Restore the original gradient, size and transparency from the measured
+    // CSI-derived field. This projection is schematic, not a person location.
+    // The calibrated temporal decision remains authoritative in the HUD.
+    if (!Array.isArray(values) || values.length !== count ||
+        values.some(value => !Number.isFinite(value) || value < 0 || value > 1)) {
+      this.clear();
+      return;
+    }
+    for (let i = 0; i < count; i++) {
+      const value = values[i];
+      const rgb = valueToColor(value);
       for (let k = 0; k < 3; k++) attributes.splatColor.array[i * 3 + k] = rgb[k];
-      attributes.splatOpacity.array[i] = 0.1 + 0.6 * intensity;
-      attributes.splatSize.array[i] = 1 + 4 * intensity;
+      attributes.splatOpacity.array[i] = 0.1 + 0.6 * value;
+      attributes.splatSize.array[i] = 1 + 4 * value;
     }
     for (const name of ['splatColor', 'splatOpacity', 'splatSize']) attributes[name].needsUpdate = true;
   }
