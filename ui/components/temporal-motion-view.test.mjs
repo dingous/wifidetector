@@ -38,8 +38,8 @@ test('confirmation rejects brief spikes but retains sustained walking and bridge
   assert.equal(moving.node_features[0].temporal_motion.score, .1);
   assert.equal(filter.update(timed(2, .05)).state, 'moving');
   assert.equal(filter.update(timed(2.2, .1)).state, 'moving');
-  for (const t of [2.4, 2.6, 2.8]) assert.equal(filter.update(timed(t, .05)).state, 'moving');
-  assert.equal(filter.update(timed(3.01, .05)).state, 'quiet');
+  for (const t of [2.4, 2.6]) assert.equal(filter.update(timed(t, .05)).state, 'moving');
+  assert.equal(filter.update(timed(2.81, .05)).state, 'quiet');
 });
 test('invalid data, gaps, clock resets and threshold changes discard confirmation', () => {
   for (const interruption of ['stale', 'gap', 'backwards', 'threshold', 'simulated']) {
@@ -59,4 +59,21 @@ test('duplicate frames cannot confirm motion and JSON flags cannot bypass confir
   for (let i = 0; i < 50; i++) assert.equal(filter.update(timed(1, .1)).state, 'quiet');
   const spoof = { ...timed(1.2, .05), client_motion: { state: 'moving' } };
   assert.equal(temporalMotionView(spoof).state, 'quiet');
+});
+
+
+test('onset margin suppresses near-threshold interference without dropping confirmed walking', () => {
+  const filter = new TemporalMotionFilter();
+  for (const time of [1, 1.2, 1.4, 1.6, 1.8, 2, 2.2]) {
+    assert.equal(filter.update(timed(time, .08)).state, 'quiet');
+  }
+  for (const time of [2.4, 2.6, 2.8, 3, 3.21]) filter.update(timed(time, .1));
+  for (const time of [3.4, 3.6, 3.8, 4, 4.2]) {
+    const view = filter.update(timed(time, .08));
+    assert.equal(view.state, 'moving');
+    assert.ok(Math.abs(view.enterThreshold - .084) < 1e-10);
+    assert.equal(view.exitThreshold, .07);
+  }
+  filter.update(timed(4.4, .05));
+  assert.equal(filter.update(timed(4.81, .05)).state, 'quiet');
 });

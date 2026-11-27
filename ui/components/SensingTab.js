@@ -105,7 +105,7 @@ export class SensingTab {
             <div class="sensing-classification" id="sensingClassification">
               <div class="sensing-class-label" id="classLabel" style="color:#6b7280">AGUARDANDO SINAL</div>
               <div class="sensing-confidence">
-                <label>Índice / limiar</label>
+                <label>Índice / entrada / saída</label>
                 <div class="sensing-bar"><div class="sensing-bar-fill confidence" id="barConfidence"></div></div>
                 <span class="sensing-meter-val" id="valConfidence">0%</span>
               </div>
@@ -119,7 +119,7 @@ export class SensingTab {
               Metrics are computed from WiFi Channel State Information (CSI).
               <strong><span id="sensingNodeCount">0</span> ESP32 node(s)</strong> connected.
               Movimento experimental com limiar ajustado às gravações deste cômodo.
-              Confirmação de movimento: 0,8 s; retorno ao repouso: 0,6 s.
+              Confirmação de movimento: 0,8 s; retorno ao repouso: 0,4 s. Entrada com margem de 20%; manutenção no limiar calibrado.
               O mapa é esquemático: não localiza pessoas ou paredes.
               Ausência de movimento não confirma cômodo vazio. Pose e presença parada não validadas.
             </p>
@@ -283,7 +283,7 @@ export class SensingTab {
 
     const temporal = data.node_features?.find(n => n.node_id === 1)?.temporal_motion;
     this._setBar('barConfidence', motion.valid ? temporal.score : 0, 1.0, 'valConfidence',
-      motion.valid ? `${temporal.score.toFixed(4)} / ${temporal.threshold.toFixed(4)}` : '--');
+      motion.valid ? `${temporal.score.toFixed(4)} / ${(motion.enterThreshold ?? temporal.threshold).toFixed(4)} / ${(motion.exitThreshold ?? temporal.threshold).toFixed(4)}` : '--');
 
     // Details
     this._setText('valDomFreq', (f.dominant_freq_hz || 0).toFixed(3) + ' Hz');

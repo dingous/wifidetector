@@ -43,25 +43,34 @@ export class TemporalMotionFilter {
       if (data && typeof data === 'object') confirmedViews.set(data, unavailable);
       return unavailable;
     }
-    const threshold = data.node_features.find(n => n.node_id === 1).temporal_motion.threshold;
+    const measurement = data.node_features.find(n => n.node_id === 1).temporal_motion;
+    const threshold = measurement.threshold;
+    const enterThreshold = Math.min(0.999, threshold * 1.2);
     if (this.lastTime !== null && (time < this.lastTime || time - this.lastTime > 0.5 || threshold !== this.threshold)) this.reset();
     // Replayed/duplicate timestamps never accumulate confirmation time.
     if (time !== this.lastTime) {
-      if (raw.state === 'moving') {
+      if (!this.moving) {
         this.lowSince = null;
-        this.highSince ??= time;
-        if (time - this.highSince >= 0.8) this.moving = true;
+        // A higher onset gate rejects sustained fluctuations near the baseline.
+        // Once confirmed, walking only needs the original calibrated threshold.
+        if (measurement.score > enterThreshold) {
+          this.highSince ??= time;
+          if (time - this.highSince >= 0.8) this.moving = true;
+        } else this.highSince = null;
       } else {
         this.highSince = null;
-        this.lowSince ??= time;
-        if (time - this.lowSince >= 0.6) this.moving = false;
+        if (measurement.score <= threshold) {
+          this.lowSince ??= time;
+          if (time - this.lowSince >= 0.4) this.moving = false;
+        } else this.lowSince = null;
       }
       this.lastTime = time;
       this.threshold = threshold;
     }
     const view = { ...raw, state: this.moving ? 'moving' : 'quiet',
       label: this.moving ? 'Movimento detectado' : 'Sem movimento detectado',
-      detail: raw.detail + ' · confirmação temporal 0,8 s / saída 0,6 s' };
+      enterThreshold, exitThreshold: threshold,
+      detail: raw.detail + ` · entrada ${enterThreshold.toFixed(4)} por 0,8 s / saída ${threshold.toFixed(4)} por 0,4 s` };
     confirmedViews.set(data, view);
     return view;
   }

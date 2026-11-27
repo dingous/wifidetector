@@ -107,8 +107,8 @@ and parser. Measurement reports must use actual recordings, never these fixtures
 recomputes the normalized 32-frame score from real captures and executes the
 same browser confirmation filter as the live UI. Output contains aggregate
 counts only. Raw scores and the server API remain unchanged; this is an alert
-confirmation layer (0.8 s above the calibrated threshold to enter, 0.6 s below
-to leave), not a new presence model. Gaps, invalid frames and reconnects reset
+confirmation layer (0.8 s above 1.2 times the calibrated threshold to enter, 0.4 s below
+the original calibrated threshold to leave), not a new presence model. Gaps, invalid frames and reconnects reset
 confirmation. All UI subscribers receive the same confirmed view.
 
 Counts describe a retrospective review of the same sessions used to choose the

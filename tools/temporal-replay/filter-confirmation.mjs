@@ -38,21 +38,30 @@ for (const argument of process.argv.slice(2)) {
   }
   if (samples.length < 100) throw Error('insufficient real frames');
   const start = samples[0][0], end = samples.at(-1)[0];
+  // Previous release for a like-for-like retrospective comparison.
+  let oldMoving=false, high=null, low=null, previous=null;
+  const baseline = new Map(samples.map(([time, score]) => {
+    if (previous !== null && time-previous > .5) { oldMoving=false; high=low=null; }
+    previous=time;
+    if (score > threshold) { low=null; high ??= time; if (time-high >= .8) oldMoving=true; }
+    else { high=null; low ??= time; if (time-low >= .6) oldMoving=false; }
+    return [time, oldMoving];
+  }));
   const continuous = new TemporalMotionFilter();
   const decisions = new Map(samples.map(([time, score]) => [time, continuous.update({source:'esp32', timestamp:time, node_features:[{node_id:1,stale:false,last_seen_ms:0,temporal_motion:{score,threshold}}]}).state === 'moving']));
   const blocks = [];
   for (const [split, lo, hi] of [['review', start, start + .6*(end-start)], ['later', start + .6*(end-start)+5, end]]) {
     const filter = new TemporalMotionFilter();
-    let frames=0, raw=0, confirmed=0, cold=0;
+    let frames=0, raw=0, confirmed=0, cold=0, old=0;
     for (const [time, score] of samples.filter(s => s[0] >= lo && s[0] <= hi)) {
       const frame = {source:'esp32', timestamp:time, node_features:[{node_id:1, stale:false, last_seen_ms:0, temporal_motion:{score,threshold}}]};
-      frames++; raw += Number(score > threshold);
+      frames++; raw += Number(score > threshold); old += Number(baseline.get(time));
       confirmed += Number(decisions.get(time));
       cold += Number(filter.update(frame).state === 'moving');
     }
-    blocks.push({split,frames,raw_moving_frames:raw,confirmed_moving_frames:confirmed,cold_start_moving_frames:cold});
+    blocks.push({split,frames,raw_moving_frames:raw,previous_moving_frames:old,confirmed_moving_frames:confirmed,cold_start_moving_frames:cold});
   }
   results.push({label,blocks});
 }
 if (!results.length) throw Error('provide labelled recording paths');
-console.log(JSON.stringify({evidence:'MEASURED_REPLAY', limitation:'Retrospective same-session review; not independent validation. UI confirmation, not human occupancy.', enter_seconds:.8, exit_seconds:.6, threshold, results}, null, 2));
+console.log(JSON.stringify({evidence:'MEASURED_REPLAY', limitation:'Retrospective same-session review; not independent validation. UI confirmation, not human occupancy.', enter_seconds:.8, exit_seconds:.4, onset_margin:1.2, threshold, results}, null, 2));
